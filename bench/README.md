@@ -1,25 +1,13 @@
-# Gaussian timing comparison
+# Archived Gaussian timing comparison
 
-`gaussian.qmd` preserves the experiment formerly published as the NUTS landing
-page. Its results are not included in the documentation and no figures or draws
-are committed. The original experiment is also available at commit
-`c22a7f0c51d9104c50ceb42574c35c63761de027`.
+The former timing experiment is preserved in
+[revision 201e842](https://github.com/nsiccha/NUTS.jl/tree/201e84258db81945f8e3727f824dcddb5b1d391c/bench).
+Its source and environment are historical evidence, not a supported runnable
+benchmark. The executable entry point and dependency environment were retired:
+they require CmdStan and AdvancedHMC, which are outside the maintained stack.
 
-This is a research generator, not a validation test. Julia methods time their
-transition loops; Stan times an external sampling call. The non-standard target
-and Stan initialization use global randomness. These choices must be revised
-and recorded before drawing new performance conclusions. No timings from this
-script are asserted by the current documentation.
-
-For an explicitly requested benchmark, provision CmdStan, set `CMDSTAN` to that
-installation, and prepare the research environment from the repository root:
-
-```sh
-julia --project=bench -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'
-quarto render bench/gaussian.qmd
-```
-
-Configure Quarto's Julia kernel to use `bench/Project.toml`. Record the source
-revision, package versions, hardware, seeds, timing boundaries and command with
-any result. Results belong outside repository history. The documentation build
-does not invoke this generator.
+Its timing boundaries differ between methods and some initialization uses
+global randomness. No current performance conclusion relies on those results.
+The maintained manual contains a separate synthetic teaching example; focused
+setup and transition checks live in `test/runtests.jl`. Neither replaces a
+reviewed performance study.

@@ -83,7 +83,9 @@ those fields from a completed transition rather than constructing a mock result.
 | `n_leapfrog` | Number of leapfrog steps in this transition | Work performed; a large count alone does not establish a failure |
 
 NUTS chooses trajectory length using its U-turn criterion and a maximum tree
-depth. This package does not tune `stepsize` or learn a metric during warmup.
+depth. The optional `max_depth` control defaults to 10 and must be a positive
+integer. Invalid depths raise `ArgumentError` before the target callback runs
+or the RNG advances. This package does not tune `stepsize` or learn a metric during warmup.
 Choose them before collecting draws, or use a package providing adaptation.
 Discarding initial draws is not step-size adaptation. The state does not expose
 a dedicated maximum-depth saturation flag; do not reinterpret `may_continue`

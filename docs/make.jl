@@ -1,6 +1,5 @@
 using Documenter, DocumenterVitepress, NUTS
 using AlgebraOfVega
-include("vitepress_html.jl")
 
 # Copy generated assets before the renderer builds each VitePress version base.
 abstract type CopyVegaAssets <: Documenter.Builder.DocumentPipeline end
