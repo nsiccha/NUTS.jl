@@ -104,6 +104,76 @@ end
     end
 end
 
+struct CountedNormal
+    calls::Base.RefValue{Int}
+    nonfinite_at::Int
+end
+function NUTS.log_density_gradient!(target::CountedNormal, q, gradient)
+    target.calls[] += 1
+    gradient .= -q
+    target.calls[] >= target.nonfinite_at && return NaN
+    return -sum(abs2, q) / 2
+end
+
+@testset "supplied state and lazy initialization" begin
+    for supplied in (:first, :current, :trees, :proposals, :all)
+        target = CountedNormal(Ref(0), typemax(Int))
+        state = initial(; posterior=target, scale=I, squared_scale=I, marker=[17])
+        buffers = (;first=NUTS.phase_point(2), current=NUTS.phase_point(state),
+                   trees=NUTS.trees(2, 2), proposals=NUTS.proposals(2, 2))
+        state = merge(state, supplied == :all ? buffers : NamedTuple{(supplied,)}((buffers[supplied],)))
+        target.calls[] = 0
+        result = nuts!!(state)
+        @test target.calls[] == result.n_leapfrog + (supplied in (:current, :all) ? 0 : 1)
+        @test result.marker === state.marker
+        @test result.position === state.position
+        for field in (:trees, :proposals)
+            if hasproperty(state, field)
+                @test result[field] === state[field]
+            end
+        end
+        # A direction change can swap the two phase points, but must keep
+        # caller-supplied storage in the returned state.
+        for field in (:first, :current)
+            if hasproperty(state, field)
+                @test state[field].position === result.first.position ||
+                      state[field].position === result.current.position
+            end
+        end
+        @test result.current.log_density == -sum(abs2, result.position) / 2
+        @test result.current.log_density_gradient == -result.position
+        target.calls[] = 0
+        reused = nuts!!(result)
+        @test target.calls[] == reused.n_leapfrog
+        @test keys(reused) == keys(result)
+        @test typeof(reused) == typeof(result)
+        @test reused.marker === state.marker
+    end
+end
+
+@testset "divergence returns the complete state" begin
+    # Zero step size keeps the finite steps on the initial phase point and
+    # makes the requested callback count determine the divergence depth.
+    for nonfinite_at in (2, 3, 5)
+        target = CountedNormal(Ref(0), nonfinite_at)
+        state = initial(; posterior=target, stepsize=0., max_depth=4,
+                        scale=I, squared_scale=I, marker=[17])
+        position = copy(state.position)
+        result = nuts!!(state)
+        @test result isa NamedTuple
+        @test result.divergent
+        @test !result.may_continue
+        @test !result.may_sample
+        @test result.n_leapfrog == nonfinite_at - 1
+        @test target.calls[] == nonfinite_at
+        @test result.accept_prob == (nonfinite_at - 2) / (nonfinite_at - 1)
+        @test result.position == position
+        @test result.marker === state.marker
+        @test result.current.log_density == -sum(abs2, position) / 2
+        @test result.current.log_density_gradient == -position
+    end
+end
+
 @testset "version and changelog" begin
     version = TOML.parsefile(joinpath(@__DIR__, "..", "Project.toml"))["version"]
     changelog = read(joinpath(@__DIR__, "..", "CHANGELOG.md"), String)
