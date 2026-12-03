@@ -62,57 +62,19 @@ msqrt(x::UniformScaling) = begin
     sqrt(x)
 end
 
-merge_expr(x) = x
-merge_expr(x::Expr) = if x.head == :(=) && Meta.isexpr(x.args[1], :(.))
-    obj, name = x.args[1].args
-    rhs = (x.args[2])
-    merge_expr(:($obj = merge($obj, (;$name=>$rhs))))
-else
-    x
-end
-__!!__expr(x) = x
-__!!__expr(x::Expr) = if x.head == :call
-    if endswith(string(x.args[1]), "!!")
-        merge_expr(Expr(:(=), x.args[2], x))
-    else
-        x
-    end
-elseif x.head == :(=) && Meta.isexpr(x.args[1], :(.))
-    merge_expr(x)
-elseif x.head == :macrocall
-    x
-else
-    Expr(x.head, __!!__expr.(x.args)...)
-end
-macro __!!__(x)
-    esc(__!!__expr(x))
-end
-init!!_expr(x) = x
-init!!_expr(x::Expr) = if x.head == :(=) && Meta.isexpr(x.args[1], :(.))
-    obj, name = x.args[1].args
-    rhs = x.args[2]
-    # :(hasproperty($obj, $name) || (println("Initializing ", $name); $obj = merge($obj, (;$name=>$rhs))))
-    :(hasproperty($obj, $name) || ($obj = merge($obj, (;$name=>$rhs))))
-else
-    Expr(x.head, init!!_expr.(x.args)...) 
-end
-macro init!!(x)
-    esc(init!!_expr(x))
-end
-
-leapfrog!!(state, cfg) = @__!!__ begin 
+leapfrog!!(state, cfg) = begin
     @. state.momentum += .5 * cfg.stepsize * state.log_density_gradient 
     state.position .+= cfg.stepsize .* mul!(state.velocity, cfg.squared_scale, state.momentum)
     # mul!(state.position, cfg.squared_scale, state.momentum, cfg.stepsize, 1.)
-    log_density_gradient!!(state, cfg.posterior)
+    state = log_density_gradient!!(state, cfg.posterior)
     @. state.momentum += .5 * cfg.stepsize * state.log_density_gradient 
     mul!(state.velocity, cfg.squared_scale, state.momentum)
     state
 end
-log_density_gradient!!(state, posterior) = @__!!__ begin 
-    state.log_density = log_density_gradient!(posterior, state.position, state.log_density_gradient)
-end
-hamiltonian!!(state) = @__!!__ state.hamiltonian = -state.log_density + .5 * dot(state.velocity, state.momentum) 
+log_density_gradient!!(state, posterior) = merge(state, (;
+    log_density=log_density_gradient!(posterior, state.position, state.log_density_gradient)))
+hamiltonian!!(state) = merge(state, (;
+    hamiltonian=-state.log_density + .5 * dot(state.velocity, state.momentum)))
 
 phase_point(position, log_density, log_density_gradient, momentum, velocity, hamiltonian) = (;position, log_density, log_density_gradient, momentum, velocity, hamiltonian)
 phase_point(d::Integer) = phase_point(zeros(d), 0., zeros(d), zeros(d), zeros(d), 0.)
@@ -147,58 +109,51 @@ proposals(dimension, max_depth) = map(i->proposal(dimension), 1:max_depth+2)
 swapproposal!(state, i, j=length(state.proposals)) = begin 
     state.proposals[i], state.proposals[j] = state.proposals[j], state.proposals[i]
 end
-nuts!!(state) = @__!!__ begin 
+nuts!!(state) = begin
     dimension = length(state.position)
-    @init!! begin
-        state.max_depth = 10
-        state.min_dhamiltonian = -1000.
-    end
+    hasproperty(state, :max_depth) || (state = merge(state, (;max_depth=10)))
+    hasproperty(state, :min_dhamiltonian) || (state = merge(state, (;min_dhamiltonian=-1000.)))
     state.max_depth isa Integer && state.max_depth > 0 ||
         throw(ArgumentError("max_depth must be a positive integer"))
-    @init!! begin
-        state.first = phase_point(dimension)
-        state.current = phase_point(state)
-        state.trees = trees(dimension, state.max_depth)
-        state.proposals = proposals(dimension, state.max_depth)
-        state.scale = hasproperty(state, :squared_scale) ? msqrt(state.squared_scale) : I
-        state.squared_scale = square(state.scale) 
-    end 
+    hasproperty(state, :first) || (state = merge(state, (;first=phase_point(dimension))))
+    hasproperty(state, :current) || (state = merge(state, (;current=phase_point(state))))
+    hasproperty(state, :trees) || (state = merge(state, (;trees=trees(dimension, state.max_depth))))
+    hasproperty(state, :proposals) || (state = merge(state, (;proposals=proposals(dimension, state.max_depth))))
+    if !hasproperty(state, :scale)
+        state = merge(state, (;scale=hasproperty(state, :squared_scale) ? msqrt(state.squared_scale) : I))
+    end
+    hasproperty(state, :squared_scale) || (state = merge(state, (;squared_scale=square(state.scale))))
     randn!(state.rng, state.current.momentum)
     ldiv!(state.scale', state.current.momentum)
     mul!(state.current.velocity, state.squared_scale, state.current.momentum)
-    hamiltonian!!(state.current)
-    state.init_hamiltonian = state.current.hamiltonian
-    copy!!(state.first, state.current)
+    state = merge(state, (;current=hamiltonian!!(state.current)))
+    state = merge(state, (;init_hamiltonian=state.current.hamiltonian))
+    state = merge(state, (;first=copy!!(state.first, state.current)))
     state.first.momentum .*= -1
     state.first.velocity .*= -1
-    state.n_leapfrog = 0
-    state.may_sample = true
-    state.may_continue = true
-    state.divergent = false
-    state.sum_metro_prob = 0.
-    copy!!(state.proposals[end], state.current)
-    state.trees[1].log_weight.fwd = 0.
-    copy!!(state.proposals[1], state.current)
+    state = merge(state, (;n_leapfrog=0, may_sample=true, may_continue=true,
+                          divergent=false, sum_metro_prob=0.))
+    state.proposals[end] = copy!!(state.proposals[end], state.current)
+    tree = state.trees[1]
+    state.trees[1] = merge(tree, (;log_weight=merge(tree.log_weight, (;fwd=0.))))
+    state.proposals[1] = copy!!(state.proposals[1], state.current)
     for depth in 1:state.max_depth
-        nuts_finish_tree!!(state, depth, rand(state.rng, Bool))
+        state = nuts_finish_tree!!(state, depth, rand(state.rng, Bool))
         state.may_sample || break
         tree = state.trees[depth]
         randbernoullilog(state.rng, tree.log_weight.fwd - tree.log_weight.bwd) && swapproposal!(state, depth)
         state.may_continue || break
     end
-    copy!!(state.current, state.proposals[end])
+    state = merge(state, (;current=copy!!(state.current, state.proposals[end])))
     state.position .= state.current.position
-    state.accept_prob = state.sum_metro_prob / (state.n_leapfrog)
-    state
+    merge(state, (;accept_prob=state.sum_metro_prob / state.n_leapfrog))
 end
 randbernoullilog(rng, logprob) = logprob > 0 ? true : -randexp(rng) < logprob 
 badd(args...) = Base.broadcasted(+, args...)
 compute_criterion(momentum, bwd, fwd) = (dot(momentum, bwd) > 0 && dot(momentum, fwd) > 0)
-nuts_finish_tree!!(state, depth, turn) = @__!!__ begin 
+nuts_finish_tree!!(state, depth, turn) = begin
     if turn
-        tmp = state.current
-        state.current = state.first
-        state.first = tmp
+        state = merge(state, (;current=state.first, first=state.current))
         if depth > 1
             tree = state.trees[depth]
             tree.bwd.momentum .= .-state.first.momentum
@@ -208,20 +163,23 @@ nuts_finish_tree!!(state, depth, turn) = @__!!__ begin
     end 
     nuts_finish_tree!!(state, depth)
 end
-nuts_finish_tree!!(state, depth) = @__!!__ begin
-    tree = state.trees[depth].log_weight.bwd = state.trees[depth].log_weight.fwd
+nuts_finish_tree!!(state, depth) = begin
+    tree = state.trees[depth]
+    tree = state.trees[depth] = merge(tree, (;log_weight=merge(tree.log_weight, (;bwd=tree.log_weight.fwd))))
     suptree = state.trees[depth+1]
     if depth == 1
-        copy!!(suptree.bwd, state.current)
+        suptree = merge(suptree, (;bwd=copy!!(suptree.bwd, state.current)))
     else
-        copy!!(suptree.bwd, tree.bwd)
-        copy!!(tree.bwd_fwd, state.current)
+        suptree = merge(suptree, (;bwd=copy!!(suptree.bwd, tree.bwd)))
+        tree = merge(tree, (;bwd_fwd=copy!!(tree.bwd_fwd, state.current)))
         tree.summed_momentum.bwd .= tree.summed_momentum.fwd
     end
-    nuts_tree!!(state, depth)
-    state.may_continue || return state.may_sample = false
-    state.trees[depth+1].log_weight.fwd = logaddexp(state.trees[depth].log_weight.fwd, state.trees[depth].log_weight.bwd)
-    state.may_continue = if depth == 1
+    state = nuts_tree!!(state, depth)
+    state.may_continue || return merge(state, (;may_sample=false))
+    nexttree = state.trees[depth+1]
+    state.trees[depth+1] = merge(nexttree, (;log_weight=merge(nexttree.log_weight, (;
+        fwd=logaddexp(state.trees[depth].log_weight.fwd, state.trees[depth].log_weight.bwd)))))
+    may_continue = if depth == 1
         suptree.summed_momentum.fwd .= suptree.bwd.momentum .+ state.current.momentum
         compute_criterion(suptree.summed_momentum.fwd, suptree.bwd.velocity, state.current.velocity)
     else
@@ -232,25 +190,27 @@ nuts_finish_tree!!(state, depth) = @__!!__ begin
             compute_criterion(badd(tree.bwd_fwd.momentum, tree.summed_momentum.fwd), tree.bwd_fwd.velocity, state.current.velocity)
         )
     end
+    merge(state, (;may_continue))
 end
 finiteorneginf(x) = isfinite(x) ? x : typeof(x)(-Inf)
 min1exp(x) = x >= 0 ? one(x) : exp(x)
-nuts_tree!!(state, depth) = @__!!__ if depth == 1
-    leapfrog!!(state.current, state)
-    hamiltonian!!(state.current)
+nuts_tree!!(state, depth) = if depth == 1
+    state = merge(state, (;current=leapfrog!!(state.current, state)))
+    state = merge(state, (;current=hamiltonian!!(state.current)))
     dhamiltonian = finiteorneginf(state.init_hamiltonian - state.current.hamiltonian)
-    state.n_leapfrog = state.n_leapfrog + 1
-    state.may_continue = dhamiltonian >= state.min_dhamiltonian
-    state.divergent = !state.may_continue
-    state.sum_metro_prob = state.sum_metro_prob + min1exp(dhamiltonian)
-    state.trees[1].log_weight.fwd = dhamiltonian
-    copy!!(state.proposals[1], state.current)
+    may_continue = dhamiltonian >= state.min_dhamiltonian
+    state = merge(state, (;n_leapfrog=state.n_leapfrog + 1, may_continue,
+                          divergent=!may_continue,
+                          sum_metro_prob=state.sum_metro_prob + min1exp(dhamiltonian)))
+    tree = state.trees[1]
+    state.trees[1] = merge(tree, (;log_weight=merge(tree.log_weight, (;fwd=dhamiltonian))))
+    state.proposals[1] = copy!!(state.proposals[1], state.current)
     state
 else
-    nuts_tree!!(state, depth-1)
-    state.may_continue || return state.may_sample = false
+    state = nuts_tree!!(state, depth-1)
+    state.may_continue || return merge(state, (;may_sample=false))
     swapproposal!(state, depth-1, depth)
-    nuts_finish_tree!!(state, depth-1)
+    state = nuts_finish_tree!!(state, depth-1)
     state.may_sample || return state
     (randbernoullilog(state.rng, state.trees[depth-1].log_weight.fwd - state.trees[depth].log_weight.fwd)) && swapproposal!(state, depth-1, depth)
     state
