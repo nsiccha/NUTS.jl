@@ -8,6 +8,9 @@ with an explicit step size and metric.
 [API](https://nsiccha.github.io/NUTS.jl/dev/reference/api)
 
 The [documentation build](docs/README.md) executes the examples.
-The [historical timing experiment](bench/README.md) is maintained separately.
+The [historical timing experiment](bench/README.md) is archived.
+
+Run the focused setup and transition checks with
+`julia --project=. test/runtests.jl` after instantiating the root environment.
 
 NUTS.jl is released under the [MIT License](LICENSE).

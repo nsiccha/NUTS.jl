@@ -10,7 +10,7 @@ The page list is the reader's navigation, in this order:
 | Examples | `src/examples/gaussian.md` | Sample a Gaussian target with unequal scales and compare draws with its known distribution. |
 | Reference | `src/reference/api.md` | Look up the transition function and callback contract. |
 
-The old Quarto comparison lives in `../bench/`; it is not part of the site.
+The old Quarto comparison is archived; `../bench/README.md` links its history.
 The root README links to Start instead of maintaining another example.
 
 Build from the repository root with Julia 1.10.13, the version used by CI:
@@ -31,6 +31,8 @@ VitePress uses its upstream theme. The palette and figure rendering are local
 configuration pending the shared DocsKit package; no other site's theme or
 widget implementation is copied here. AlgebraOfVega generates Vega-Lite figures
 from build-executed calculations; its runtime follows the page's light/dark theme.
-`vitepress_html.jl` preserves backslashes in executed HTML on
-DocumenterVitepress 0.3.9 and detects when the installed writer no longer needs
-that adjustment. This integration belongs in the shared documentation package.
+The environment uses the maintained DocumenterVitepress and NodeJS releases
+with Node 26 and npm 12. DocumenterVitepress now preserves backslashes in
+executed HTML, so the former local escaping wrapper has been removed. The
+VitePress 2 configuration retains local search, the MathJax 4 adapter and the
+site's theme.

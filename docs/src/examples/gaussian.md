@@ -215,7 +215,7 @@ using SHA
 ```
 
 The [historical timing experiment](https://github.com/nsiccha/NUTS.jl/blob/main/bench/README.md)
-is preserved separately under `bench/` in this repository. Its performance
+is archived at the revision linked from `bench/README.md`. Its performance
 results are not used in this example.
 
 ```@raw html
