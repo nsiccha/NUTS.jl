@@ -17,7 +17,7 @@ Supply `scale` and `squared_scale` together, with
 transform momentum and `mul!` with `squared_scale` to compute velocity.
 The identity pair `scale=I, squared_scale=I` is a complete configuration.
 
-Optional controls are `max_depth=10` and `min_dhamiltonian=-1000.0`, the
+Optional controls are the positive integer `max_depth=10` and `min_dhamiltonian=-1000.0`, the
 threshold for the change in negative Hamiltonian that marks a divergence.
 The returned state initializes and reuses internal work arrays. Keep the target,
 position dimension and storage depth fixed while reusing that state.
@@ -42,10 +42,10 @@ The current sampler allocates internal position and gradient buffers as
 appropriate log-Jacobian term and its derivative.
 """
 function log_density_gradient! end
-"A square root of x, e.g. `chol(x).L`."
+"A square root of x, e.g. `cholesky(x).L`."
 msqrt(x) = begin
     @warn "You may want to implement NUTS.msqrt(::$(typeof(x)))"
-    chol(x).L
+    cholesky(x).L
 end
 "The square of x, i.e. `x * x'`."
 square(x) = begin
@@ -144,6 +144,10 @@ nuts!!(state) = @__!!__ begin
     @init!! begin
         state.max_depth = 10
         state.min_dhamiltonian = -1000.
+    end
+    state.max_depth isa Integer && state.max_depth > 0 ||
+        throw(ArgumentError("max_depth must be a positive integer"))
+    @init!! begin
         state.first = phase_point(dimension)
         state.current = phase_point(state)
         state.trees = trees(dimension, state.max_depth)
