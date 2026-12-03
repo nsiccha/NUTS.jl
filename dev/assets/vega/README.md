@@ -7,13 +7,13 @@ subresource-integrity hashes; the three modes render identical output.
 
 | File              | Package    | Version | sha256                                                           |
 |-------------------|------------|---------|------------------------------------------------------------------|
-| vega.min.js       | vega       | 5.33.1  | 463f3db6a40b20e9747b4ed38f37ed0add508838f9141b1cf8366784b07b30c8 |
-| vega-lite.min.js  | vega-lite  | 5.23.0  | 58c27358e26f2d319cf62f45bc17a4c8362f08645001df2ec8d341eee4097c7f |
-| vega-embed.min.js | vega-embed | 6.29.0  | 12d02acfbe3ec59ef9a37dd4822a2e04e2961b5bbb671bbe661d2221715b99da |
+| vega.min.js       | vega       | 6.4.0   | 8f6a3587cf8d4f42c7e08120e3eb05d067e746d554e39d2dcf52acc0bd5ba28f |
+| vega-lite.min.js  | vega-lite  | 6.5.0   | 83e215e84e308ee8688fa6503ba0f1cf8a3c05c0d61df2841a0b92bf86809e00 |
+| vega-embed.min.js | vega-embed | 7.4.0   | ce2af3455101e8c854181c62547064904b4c1f2ad5350c1dee9d7aff8119c4de |
 
 Provenance: `https://cdn.jsdelivr.net/npm/<pkg>@<version>/build/<file>`,
 byte-identical to the bare `https://cdn.jsdelivr.net/npm/<pkg>@<version>` URL
-the major-only tags used to resolve to (verified 2026-09-28). Bytes are stored
+at those versions (verified 2026-12-02). Bytes are stored
 pristine, including the trailing `sourceMappingURL` comments (a missing `.map`
 fails silently in devtools; no runtime effect).
 
@@ -29,14 +29,14 @@ Update recipe (bump the trio):
    never spell a closing tag" testitem): every `</script`, `</style`,
    `</head`, `</body` and `</html` in the new builds must sit in a string,
    template literal, regex or comment (never `String.raw`), where `<\/` reads
-   the same. 6.29.0's vega-embed has three, in its source-view page template.
+   the same. 7.4.0's vega-embed has three, in its source-view page template.
 
 ## Number and time locales
 
 `locales/d3-format/{de-DE,en-US}.json` and
 `locales/d3-time-format/{de-DE,en-US}.json` are the unmodified locale files from
-[d3-format v3.1.0](https://github.com/d3/d3-format/tree/v3.1.0/locale) and
-[d3-time-format v4.1.0](https://github.com/d3/d3-time-format/tree/v4.1.0/locale).
+[d3-format v3.1.3](https://github.com/d3/d3-format/tree/v3.1.3/locale) and
+[d3-time-format v4.1.1](https://github.com/d3/d3-time-format/tree/v4.1.1/locale).
 Each directory includes that release's ISC license. `locale_config` reads
 these bundled files; it does not fetch data at runtime. The byte hashes in
 `test/locales.jl` pin their provenance. To update, fetch the locale files and
