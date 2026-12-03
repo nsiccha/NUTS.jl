@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Support covariance-only metric setup with positive `UniformScaling` values
+  such as `I` and `2I`, retaining their dimension-free representation. Reject
+  non-positive values with `PosDefException`, as for matrix factorization.
+
 ## 0.1.1
 
 - Repair covariance-only metric setup using `cholesky` to obtain the factor,

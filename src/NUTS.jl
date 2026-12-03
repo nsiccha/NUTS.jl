@@ -16,6 +16,9 @@ Supply `scale` and `squared_scale` together, with
 `squared_scale = scale * scale'`. The sampler uses `ldiv!` with `scale'` to
 transform momentum and `mul!` with `squared_scale` to compute velocity.
 The identity pair `scale=I, squared_scale=I` is a complete configuration.
+When only `squared_scale` is supplied, the sampler derives its factor using
+Cholesky factorization for matrices or a scalar square root for a positive
+`UniformScaling` such as `2I`, without materializing a matrix.
 
 Optional controls are the positive integer `max_depth=10` and `min_dhamiltonian=-1000.0`, the
 threshold for the change in negative Hamiltonian that marks a divergence.
@@ -53,6 +56,11 @@ square(x) = begin
     x * x'
 end
 using LinearAlgebra, Random, LogExpFunctions
+
+msqrt(x::UniformScaling) = begin
+    isposdef(x) || throw(PosDefException(1))
+    sqrt(x)
+end
 
 merge_expr(x) = x
 merge_expr(x::Expr) = if x.head == :(=) && Meta.isexpr(x.args[1], :(.))
