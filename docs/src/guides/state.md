@@ -43,16 +43,21 @@ The sampler caches the density and gradient at the last draw. If the supplied
 position differs from that draw, or the storage is incompatible, `nuts!!` raises
 `ArgumentError` before calling the target or advancing the random number generator.
 To start at a new point, construct a fresh tuple containing only the inputs.
-This example copies the generator so the original chain can still continue.
+Copy the generator so the original chain can still continue. Give the
+sampler a copy of the starting point so you can compare it with the first
+draw after the restart.
 
 ```@example state
+start = [10.0, 10.0]
 restart = (; rng=copy(state.rng), posterior=state.posterior,
-           position=[10.0, 10.0], stepsize=state.stepsize,
+           position=copy(start), stepsize=state.stepsize,
            scale=state.scale, squared_scale=state.squared_scale,
-           max_depth=state.max_depth, min_dhamiltonian=state.min_dhamiltonian)
+           max_depth=state.max_depth,
+           min_dhamiltonian=state.min_dhamiltonian)
 restarted = nuts!!(restart)
-@assert restarted.current.log_density_gradient == -restarted.position
-copy(restarted.position)
+draw = copy(restarted.position)
+@assert restarted.current.log_density_gradient == -draw
+(; start, draw)
 ```
 
 ## Scale
