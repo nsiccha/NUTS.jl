@@ -12,3 +12,10 @@
   --vp-c-brand-3: #2a78d6;
   --vp-c-text-1: #e2e2e3;
 }
+
+/* Documenter puts plain-text results in blocks with an empty language tag. */
+.vp-doc .language- pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
