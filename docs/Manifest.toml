@@ -2,7 +2,7 @@
 
 julia_version = "1.10.12"
 manifest_format = "2.0"
-project_hash = "ef3f7537ce561c430a03e997f8e0b9f1a5a96794"
+project_hash = "c6c74112ad0dbfe9a11ff1ab39391dd0cae87ded"
 
 [[deps.ANSIColoredPrinters]]
 git-tree-sha1 = "574baf8110975760d391c710b6341da1afa48d8c"
@@ -308,19 +308,19 @@ version = "2.56.0+0"
 
 [[deps.HTMX]]
 deps = ["Markdown", "OrderedCollections", "PrecompileTools", "ScopedValues"]
-git-tree-sha1 = "4ad6df5743765bb00bb9b7ec9d1e74ec7ecaa4db"
-repo-rev = "a8a5076fa4f9328f8146c647c927d8a725155204"
+git-tree-sha1 = "e5468cf9784339427cc866629f542fa756007683"
+repo-rev = "4cdd3fbf5344b216e74ceee103aa1a7145f07232"
 repo-url = "https://github.com/nsiccha/HTMX.jl.git"
 uuid = "27f3e1ef-6ef8-44dc-9e9a-2fb23ed44e83"
-version = "1.4.5"
+version = "1.4.10"
 
 [[deps.HTMXObjects]]
-deps = ["Base64", "CodecZlib", "CommonMark", "Dates", "DynamicObjects", "HTMX", "HTTP", "IntervalSets", "JSON", "LazyArtifacts", "LibGit2", "MIMEs", "Markdown", "PrecompileTools", "REPL", "Random", "ScopedValues", "Sockets", "Tables"]
-git-tree-sha1 = "78f5d68a65fc6da9e84c503a732655d96d36796a"
-repo-rev = "95e6eeee9f9462fd73a6709e6b2a7e0330d35a2f"
+deps = ["Base64", "CodecZlib", "CommonMark", "Dates", "DynamicObjects", "FileWatching", "HTMX", "HTTP", "IntervalSets", "JSON", "LazyArtifacts", "LibGit2", "MIMEs", "Markdown", "PrecompileTools", "REPL", "Random", "SHA", "ScopedValues", "Sockets", "Tables"]
+git-tree-sha1 = "e910d2405a2affbf5484ed6f70ef5deba6a2f453"
+repo-rev = "177795d360bc935d7661b00d5123ce6b2760bc5c"
 repo-url = "https://github.com/nsiccha/HTMXObjects.jl.git"
 uuid = "b12ef442-5798-4353-80f3-9562b03a0cb6"
-version = "0.1.222"
+version = "0.1.274"
 weakdeps = ["Treebars"]
 
     [deps.HTMXObjects.extensions]
@@ -609,9 +609,11 @@ version = "1.10.0"
 
 [[deps.PrecompileTools]]
 deps = ["Preferences"]
-git-tree-sha1 = "5aa36f7049a63a1528fe8f7c3f2113413ffd4e1f"
+git-tree-sha1 = "a1b40ef24cff779b185484e148326c914c015729"
+repo-rev = "e1198b45970f68eb507df5088696ce49684c7eff"
+repo-url = "https://github.com/nsiccha/PrecompileTools.jl.git"
 uuid = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
-version = "1.2.1"
+version = "1.4.0"
 
 [[deps.Preferences]]
 deps = ["TOML"]
