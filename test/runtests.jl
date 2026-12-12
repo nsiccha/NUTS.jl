@@ -107,17 +107,86 @@ end
 struct CountedNormal
     calls::Base.RefValue{Int}
     nonfinite_at::Int
+    failure::Float64
 end
 function NUTS.log_density_gradient!(target::CountedNormal, q, gradient)
     target.calls[] += 1
     gradient .= -q
-    target.calls[] >= target.nonfinite_at && return NaN
+    target.calls[] >= target.nonfinite_at && return target.failure
     return -sum(abs2, q) / 2
+end
+
+struct ShiftedNormal
+    center::Float64
+end
+function NUTS.log_density_gradient!(target::ShiftedNormal, q, gradient)
+    gradient .= target.center .- q
+    return -sum(abs2, gradient) / 2
+end
+
+@testset "position precision" begin
+    for position in (Float32[1e9], [1], 1.0:2.0, zeros(1, 1))
+        target = CountedNormal(Ref(0), typemax(Int), NaN)
+        state = initial(; posterior=target, position)
+        rng = copy(state.rng)
+        @test_throws ArgumentError nuts!!(state)
+        @test target.calls[] == 0
+        @test state.rng == rng
+    end
+
+    # At 1e9 a Float32 buffer would round all four distinct draws to the center.
+    center = 1e9
+    storage = [center, -1.0]
+    position = view(storage, 1:1)
+    state = initial(; posterior=ShiftedNormal(center), position,
+                    stepsize=0.5, max_depth=4, scale=I, squared_scale=I)
+    draws = Float64[]
+    for _ in 1:4
+        state = nuts!!(state)
+        @test state.position === position
+        @test state.position == state.current.position
+        @test state.current.log_density == -(position[1] - center)^2 / 2
+        @test state.current.log_density_gradient == [center - position[1]]
+        push!(draws, position[1])
+    end
+    @test allunique(draws)
+    @test all(==(Float32(center)), Float32.(draws))
+    @test storage[2] == -1.0
+end
+
+@testset "editing a returned position requires a fresh state" begin
+    target = CountedNormal(Ref(0), typemax(Int), NaN)
+    config = (; posterior=target, stepsize=0.5, max_depth=6, scale=I, squared_scale=I)
+    state = nuts!!(initial(; config..., position=zeros(2)))
+    control = deepcopy(state)
+    target.calls[] = 0
+    @test_throws ArgumentError nuts!!(merge(state, (; position=Float32.(state.position))))
+    state.position .= 10.0
+    @test_throws ArgumentError nuts!!(state)
+    @test target.calls[] == 0
+    @test state.rng == control.rng
+    @test state.position == [10.0, 10.0]
+    @test state.current == control.current
+
+    fresh = nuts!!((; config..., rng=copy(state.rng), position=copy(state.position)))
+    @test target.calls[] == fresh.n_leapfrog + 1
+    @test fresh.current.log_density_gradient == -fresh.position
+    @test fresh.current.log_density == -sum(abs2, fresh.position) / 2
+
+    # Restoring the previous value must leave the original trajectory intact.
+    state.position .= control.position
+    target.calls[] = 0
+    resumed = nuts!!(state)
+    expected = nuts!!(control)
+    @test target.calls[] == resumed.n_leapfrog
+    @test resumed.position == expected.position
+    @test resumed.rng == expected.rng
+    @test resumed.position != fresh.position
 end
 
 @testset "supplied state and lazy initialization" begin
     for supplied in (:first, :current, :trees, :proposals, :all)
-        target = CountedNormal(Ref(0), typemax(Int))
+        target = CountedNormal(Ref(0), typemax(Int), NaN)
         state = initial(; posterior=target, scale=I, squared_scale=I, marker=[17])
         buffers = (;first=NUTS.phase_point(2), current=NUTS.phase_point(state),
                    trees=NUTS.trees(2, 2), proposals=NUTS.proposals(2, 2))
@@ -154,10 +223,10 @@ end
 @testset "divergence returns the complete state" begin
     # Zero step size keeps the finite steps on the initial phase point and
     # makes the requested callback count determine the divergence depth.
-    for nonfinite_at in (2, 3, 5)
-        target = CountedNormal(Ref(0), nonfinite_at)
+    for nonfinite_at in (2, 3, 4, 5, 7), failure in (NaN, -Inf, Inf), cutoff in (-1000.0, -Inf)
+        target = CountedNormal(Ref(0), nonfinite_at, failure)
         state = initial(; posterior=target, stepsize=0., max_depth=4,
-                        scale=I, squared_scale=I, marker=[17])
+                        min_dhamiltonian=cutoff, scale=I, squared_scale=I, marker=[17])
         position = copy(state.position)
         result = nuts!!(state)
         @test result isa NamedTuple
@@ -172,6 +241,17 @@ end
         @test result.current.log_density == -sum(abs2, position) / 2
         @test result.current.log_density_gradient == -position
     end
+end
+
+@testset "disabling the cutoff still permits large finite energy errors" begin
+    config = (; stepsize=100.0, max_depth=1, scale=I, squared_scale=I)
+    limited = nuts!!(initial(; config..., position=zeros(1)))
+    unlimited = nuts!!(initial(; config..., position=zeros(1), min_dhamiltonian=-Inf))
+    @test limited.divergent
+    @test !unlimited.divergent
+    @test limited.n_leapfrog == unlimited.n_leapfrog == 1
+    @test isfinite(unlimited.trees[1].log_weight.fwd)
+    @test unlimited.trees[1].log_weight.fwd < limited.min_dhamiltonian
 end
 
 @testset "version and changelog" begin
