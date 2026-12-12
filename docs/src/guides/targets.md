@@ -70,8 +70,8 @@ coordinates as the position vector.
 The callback supplies the derivative directly; NUTS does not select an automatic
 differentiation backend. A callback may call a derivative implementation from
 another package, provided it fills the supplied buffer and returns the scalar
-log density. The current implementation constructs its internal phase-space
-buffers with `Float64` elements; the examples therefore use `Vector{Float64}`.
+log density. The sampler uses `Float64` for both its internal phase-space
+buffers and the [position supplied by the caller](state.md).
 
 Keep the target fixed while reusing a sampler state. It contains a cached log
 density and gradient. A changed target needs a new initial state so that those

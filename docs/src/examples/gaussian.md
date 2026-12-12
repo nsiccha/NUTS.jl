@@ -127,9 +127,9 @@ scale_error = estimated_scale ./ target.scale .- 1
    mean_leapfrogs=round(mean(leapfrogs); digits=2))
 ```
 
-The acceptance statistic averages integration acceptance probabilities; it is
-not the fraction of distinct positions. A divergence indicates that the
-integrator crossed the configured energy-error threshold. Absence of divergences
+The acceptance statistic averages integration acceptance probabilities.
+A divergence indicates that the integrator crossed the configured energy-error
+threshold or encountered a nonfinite energy change. Absence of divergences
 does not establish exploration of every region of a posterior. This example
 uses one chain and does not report a between-chain convergence diagnostic or
 claim independent samples.

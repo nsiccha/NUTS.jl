@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3
+
+- Require a writable strided `Float64` position vector so the saved draw
+  retains the precision of the sampler. Convert other inputs once with
+  `Vector{Float64}(position)`.
+- Reject a position that differs from the cached draw before consuming
+  randomness. Restart from a fresh state to use a different starting point.
+- Stop and report a divergence on nonfinite energy changes even when
+  `min_dhamiltonian=-Inf` disables the finite cutoff.
+
 ## 0.1.2
 
 - Support covariance-only metric setup with positive `UniformScaling` values

@@ -6,10 +6,13 @@ and supply a scale for coordinates with different units.
 ## Transitions
 
 [`nuts!!`](@ref) takes a state and returns its replacement. Assign that return
-value on every call: the first call adds work buffers and later calls update
-diagnostics. The function mutates arrays reachable from the state, including
-the initial position vector. Construct separate arrays and an RNG for each
-independent chain.
+value on every call. The first call adds work buffers and later calls update
+diagnostics. Each chain needs its own arrays and random number generator.
+
+Use a writable `StridedVector{Float64}` for `position`, such as `zeros(2)` or
+a column view of a `Matrix{Float64}`. The sampler writes each draw back into
+that buffer. A narrower buffer could round distinct draws to the same value.
+To start from other storage, make a `Vector{Float64}(position)` once.
 
 ```@example state
 using NUTS, Random, LinearAlgebra
@@ -30,9 +33,27 @@ state = nuts!!(state)
    snapshot_is_separate=snapshot !== state.position)
 ```
 
-Store a draw with `copy(state.position)` or copy it into a preallocated column.
+Store a draw with `copy(state.position)` or copy it into a preallocated `Float64` column.
 Saving only references to `state.position` does not preserve the chain history.
 Treat the returned state's work buffers as sampler-owned.
+
+## Restarting at another position
+
+The sampler caches the density and gradient at the last draw. If the supplied
+position differs from that draw, or the storage is incompatible, `nuts!!` raises
+`ArgumentError` before calling the target or advancing the random number generator.
+To start at a new point, construct a fresh tuple containing only the inputs.
+This example copies the generator so the original chain can still continue.
+
+```@example state
+restart = (; rng=copy(state.rng), posterior=state.posterior,
+           position=[10.0, 10.0], stepsize=state.stepsize,
+           scale=state.scale, squared_scale=state.squared_scale,
+           max_depth=state.max_depth, min_dhamiltonian=state.min_dhamiltonian)
+restarted = nuts!!(restart)
+@assert restarted.current.log_density_gradient == -restarted.position
+copy(restarted.position)
+```
 
 ## Scale
 
@@ -78,9 +99,15 @@ those fields from a completed transition rather than constructing a mock result.
 
 | Field | Meaning | Interpretation |
 | --- | --- | --- |
-| `divergent` | A leapfrog step crossed the energy-error threshold | Investigate the target gradient, geometry and step size |
+| `divergent` | A leapfrog step crossed the energy-error threshold or had a nonfinite energy change | Investigate the target gradient, geometry and step size |
 | `accept_prob` | Mean Metropolis probability over the transition's leapfrog steps | An integration diagnostic, not the fraction of draws that changed position |
 | `n_leapfrog` | Number of leapfrog steps in this transition | Work performed; a large count alone does not establish a failure |
+
+The sampler stops when the change in negative Hamiltonian falls below
+`min_dhamiltonian` (default `-1000.0`). Setting it to `-Inf` disables the
+cutoff for finite changes. A nonfinite change always stops the trajectory,
+flags a divergence and contributes zero to the mean acceptance probability.
+The failed step counts toward `n_leapfrog` and cannot become the draw.
 
 NUTS chooses trajectory length using its U-turn criterion and a maximum tree
 depth. The optional `max_depth` control defaults to 10 and must be a positive

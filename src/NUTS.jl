@@ -9,7 +9,8 @@ Take one No-U-Turn Sampler transition with multinomial sampling and the strict
 generalized no-u-turn criterion. Return the updated state.
 
 The input is a named tuple containing `rng`, `posterior`, `stepsize` and a
-mutable `position` vector.
+writable `position::StridedVector{Float64}` (for example, a vector or a column
+view). This buffer holds both the starting point and the returned draw.
 The target implements [`NUTS.log_density_gradient!`](@ref).
 
 Supply `scale` and `squared_scale` together, with
@@ -20,13 +21,17 @@ When only `squared_scale` is supplied, the sampler derives its factor using
 Cholesky factorization for matrices or a scalar square root for a positive
 `UniformScaling` such as `2I`, without materializing a matrix.
 
-Optional controls are the positive integer `max_depth=10` and `min_dhamiltonian=-1000.0`, the
-threshold for the change in negative Hamiltonian that marks a divergence.
+Optional controls are the positive integer `max_depth=10` and
+`min_dhamiltonian=-1000.0`. A change in negative Hamiltonian below this
+threshold or a nonfinite change stops the trajectory as divergent.
+Set `min_dhamiltonian=-Inf` to disable the cutoff for finite changes.
 The returned state initializes and reuses internal work arrays. Keep the target,
 position dimension and storage depth fixed while reusing that state.
 
-The new draw is `state.position`; copy it when retaining draws. The returned
-`current` phase point contains `log_density` and `log_density_gradient`.
+Copy `state.position` to retain the draw. The returned `current` phase point
+caches its `log_density` and `log_density_gradient`. Editing the position before
+reuse raises `ArgumentError`. To restart, supply a fresh input tuple with the
+new position and no cached state.
 Transition diagnostics are `divergent`, `accept_prob` (the mean integration
 acceptance probability) and `n_leapfrog` (the number of integration steps).
 This function does not adapt the step size or metric.
@@ -110,6 +115,13 @@ swapproposal!(state, i, j=length(state.proposals)) = begin
     state.proposals[i], state.proposals[j] = state.proposals[j], state.proposals[i]
 end
 nuts!!(state) = begin
+    state.position isa StridedVector{Float64} ||
+        throw(ArgumentError("position must be a writable strided Float64 vector. " *
+                            "Use Vector{Float64}(position) to copy the starting point."))
+    if hasproperty(state, :current) && !isequal(state.position, state.current.position)
+        throw(ArgumentError("position differs from the cached draw. " *
+                            "To restart, pass a fresh state with the new position and no cached work buffers."))
+    end
     dimension = length(state.position)
     hasproperty(state, :max_depth) || (state = merge(state, (;max_depth=10)))
     hasproperty(state, :min_dhamiltonian) || (state = merge(state, (;min_dhamiltonian=-1000.)))
@@ -198,7 +210,8 @@ nuts_tree!!(state, depth) = if depth == 1
     state = merge(state, (;current=leapfrog!!(state.current, state)))
     state = merge(state, (;current=hamiltonian!!(state.current)))
     dhamiltonian = finiteorneginf(state.init_hamiltonian - state.current.hamiltonian)
-    may_continue = dhamiltonian >= state.min_dhamiltonian
+    # The zero-weight sentinel -Inf would otherwise pass a cutoff of -Inf.
+    may_continue = isfinite(dhamiltonian) && dhamiltonian >= state.min_dhamiltonian
     state = merge(state, (;n_leapfrog=state.n_leapfrog + 1, may_continue,
                           divergent=!may_continue,
                           sum_metro_prob=state.sum_metro_prob + min1exp(dhamiltonian)))
