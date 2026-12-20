@@ -14,14 +14,14 @@ a column view of a `Matrix{Float64}`. The sampler writes each draw back into
 that buffer. A narrower buffer could round distinct draws to the same value.
 To start from other storage, make a `Vector{Float64}(position)` once.
 
-```@example state
-using NUTS, Random, LinearAlgebra
+```@raw html
 
-struct StandardNormal end
-function NUTS.log_density_gradient!(::StandardNormal, q, gradient)
-    gradient .= -q
-    return -sum(abs2, q) / 2
-end
+<<< @/examples/standard_normal.jl{julia}
+```
+
+```@example state
+include(joinpath(@__DIR__, "../examples/standard_normal.jl")) # hide
+using Random, LinearAlgebra
 
 state = (rng=Xoshiro(42), posterior=StandardNormal(),
          position=zeros(2), stepsize=0.5, scale=I, squared_scale=I)

@@ -12,13 +12,14 @@ julia -e 'using Pkg; Pkg.add(url="https://github.com/nsiccha/NUTS.jl")'
 
 Take one transition for a standard-normal target:
 
+```@raw html
+
+<<< @/examples/standard_normal.jl{julia}
+```
+
 ```@example start
-using NUTS, Random, LinearAlgebra
-struct StandardNormal end
-function NUTS.log_density_gradient!(::StandardNormal, q, gradient)
-    gradient .= -q
-    return -sum(abs2, q) / 2
-end
+include(joinpath(@__DIR__, "examples/standard_normal.jl")) # hide
+using Random, LinearAlgebra
 state = (rng=Xoshiro(42), posterior=StandardNormal(),
          position=zeros(2), stepsize=0.5, scale=I, squared_scale=I)
 state = nuts!!(state)

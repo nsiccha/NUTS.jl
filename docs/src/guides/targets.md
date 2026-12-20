@@ -11,18 +11,13 @@ unconstrained real coordinates. Return the scalar log density and overwrite
 every element of the supplied gradient. An additive constant in the log density
 does not affect the transition.
 
+```@raw html
+
+<<< @/examples/gaussian_target.jl{julia}
+```
+
 ```@example target
-using NUTS, LinearAlgebra
-
-struct GaussianTarget
-    center::Vector{Float64}
-    scale::Vector{Float64}
-end
-
-function NUTS.log_density_gradient!(target::GaussianTarget, q, gradient)
-    gradient .= -(q .- target.center) ./ target.scale.^2
-    return -sum(abs2, (q .- target.center) ./ target.scale) / 2
-end
+include(joinpath(@__DIR__, "../examples/gaussian_target.jl")) # hide
 
 target = GaussianTarget([1.0, -1.0], [0.5, 2.0])
 q = [1.5, 1.0]

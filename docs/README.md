@@ -1,14 +1,10 @@
 # Documentation
 
-The page list is the reader's navigation, in this order:
-
-| Group | Page | Purpose |
-| --- | --- | --- |
-| Start | `src/index.md` | Install NUTS and execute one transition with an explicit gradient. |
-| Guides | `src/guides/targets.md` | Implement and check a log-density gradient callback. |
-| Guides | `src/guides/state.md` | Reuse state, supply a metric and read transition diagnostics. |
-| Examples | `src/examples/gaussian.md` | Sample a Gaussian target with unequal scales and compare draws with its known distribution. |
-| Reference | `src/reference/api.md` | Look up the transition function and callback contract. |
+The build and linter share the [page inventory](pages.jl). The Julia files in
+[`src/examples/`](src/examples/) define the targets. Documenter runs them
+with `include` and VitePress displays those same files as code snippets.
+Keep the blank line inside each `@raw html` block before `<<<` so VitePress
+reads the snippet separately from the preceding paragraph.
 
 The old Quarto comparison is archived; `../bench/README.md` links its history.
 The root README links to Start instead of maintaining another example.
@@ -27,10 +23,10 @@ The build executes the teaching examples and generates their figures under
 fences, prohibited prose, page lengths, example figures and the navigation
 before Documenter runs with `warnonly=false` and `checkdocs=:exports`.
 
-VitePress uses its upstream theme. The palette and figure rendering are local
-configuration pending the shared DocsKit package; no other site's theme or
-widget implementation is copied here. AlgebraOfVega generates Vega-Lite figures
-from build-executed calculations; its runtime follows the page's light/dark theme.
+DocumenterVitepress supplies the theme and base styles. Keep site-specific
+colors and output wrapping in `src/.vitepress/theme/overrides.css`.
+AlgebraOfVega generates Vega-Lite figures from the executed examples.
+Its runtime follows the page's light and dark themes.
 The environment uses the maintained DocumenterVitepress and NodeJS releases
 with Node 26 and npm 12. DocumenterVitepress now preserves backslashes in
 executed HTML, so the former local escaping wrapper has been removed. The
