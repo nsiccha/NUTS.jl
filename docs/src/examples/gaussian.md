@@ -16,18 +16,14 @@ The normalization constant is omitted because its derivative is zero and it
 cancels from the transition probabilities. The fields printed after the code
 are the actual target parameters used below.
 
+```@raw html
+
+<<< @/examples/gaussian_target.jl{julia}
+```
+
 ```@example gaussian
-using NUTS, Random, LinearAlgebra, Statistics
-
-struct GaussianTarget
-    center::Vector{Float64}
-    scale::Vector{Float64}
-end
-
-function NUTS.log_density_gradient!(target::GaussianTarget, q, gradient)
-    gradient .= -(q .- target.center) ./ target.scale.^2
-    return -sum(abs2, (q .- target.center) ./ target.scale) / 2
-end
+include(joinpath(@__DIR__, "../examples/gaussian_target.jl")) # hide
+using Random, LinearAlgebra, Statistics
 
 target = GaussianTarget([1.0, -1.0], [0.5, 2.0])
 (; center=target.center, scale=target.scale)
@@ -146,8 +142,8 @@ standardized = (draws .- target.center) ./ target.scale
 using AlgebraOfVega, Distributions
 probabilities = range(0.01, 0.99; length=99)
 reference = quantile.(Normal(), probabilities)
-rows = [(reference=reference[k],
-         sample=quantile(standardized[j, :], probabilities[k]),
+sample_quantiles = [quantile(x, probabilities) for x in eachrow(standardized)]
+rows = [(reference=reference[k], sample=sample_quantiles[j][k],
          coordinate="Coordinate $j", series="NUTS draws")
         for j in axes(standardized, 1) for k in eachindex(reference)]
 identity_rows = [(reference=x, sample=x, coordinate="Coordinate $j",
@@ -158,7 +154,7 @@ axes_mapping = mapping(:reference => "Normal quantile (SD units)",
                        col=:coordinate, color=:series)
 figure = (data(rows) * axes_mapping * visual(Scatter) +
           data(identity_rows) * axes_mapping * visual(Lines)) *
-         config(width=230, height=230,
+         config(height=230,
                 scales=scales(Color=(categories=["NUTS draws", "Normal target"],
                                      palette=["#2a78d6", "#eb6834"])))
 include(joinpath(@__DIR__, "..", "..", "figure.jl")) # hide

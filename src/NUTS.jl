@@ -1,5 +1,7 @@
 module NUTS
 
+using LinearAlgebra, Random, LogExpFunctions
+
 export nuts!!
 
 """
@@ -50,29 +52,21 @@ The current sampler allocates internal position and gradient buffers as
 appropriate log-Jacobian term and its derivative.
 """
 function log_density_gradient! end
-"A square root of x, e.g. `cholesky(x).L`."
-msqrt(x) = begin
-    @warn "You may want to implement NUTS.msqrt(::$(typeof(x)))"
-    cholesky(x).L
-end
-"The square of x, i.e. `x * x'`."
-square(x) = begin
-    @warn "You may want to implement NUTS.square(::$(typeof(x)))"
-    x * x'
-end
-using LinearAlgebra, Random, LogExpFunctions
 
+"A square root of x, e.g. `cholesky(x).L`."
+msqrt(x) = cholesky(x).L
 msqrt(x::UniformScaling) = begin
     isposdef(x) || throw(PosDefException(1))
     sqrt(x)
 end
+"The square of x, i.e. `x * x'`."
+square(x) = x * x'
 
 leapfrog!!(state, cfg) = begin
-    @. state.momentum += .5 * cfg.stepsize * state.log_density_gradient 
+    @. state.momentum += .5 * cfg.stepsize * state.log_density_gradient
     state.position .+= cfg.stepsize .* mul!(state.velocity, cfg.squared_scale, state.momentum)
-    # mul!(state.position, cfg.squared_scale, state.momentum, cfg.stepsize, 1.)
     state = log_density_gradient!!(state, cfg.posterior)
-    @. state.momentum += .5 * cfg.stepsize * state.log_density_gradient 
+    @. state.momentum += .5 * cfg.stepsize * state.log_density_gradient
     mul!(state.velocity, cfg.squared_scale, state.momentum)
     state
 end
@@ -104,14 +98,19 @@ tree(dimension) = (;
     bwd_fwd=mv(dimension),
     summed_momentum=trajectory(dimension),
 )
-trees(dimension, max_depth) = map(i->tree(dimension), 1:max_depth+1)
+trees(dimension, max_depth) = [tree(dimension) for _ in 1:(max_depth + 1)]
+function set_log_weight!(trees, depth; bwd=trees[depth].log_weight.bwd,
+                         fwd=trees[depth].log_weight.fwd)
+    trees[depth] = merge(trees[depth], (;log_weight=trajectory(bwd, fwd)))
+end
 proposal(dimension) = (;
     position=zeros(dimension),
     log_density=0.,
     log_density_gradient=zeros(dimension)
 )
-proposals(dimension, max_depth) = map(i->proposal(dimension), 1:max_depth+2)
-swapproposal!(state, i, j=length(state.proposals)) = begin 
+# One scratch proposal per depth, followed by the selected draw.
+proposals(dimension, max_depth) = [proposal(dimension) for _ in 1:(max_depth + 1)]
+swapproposal!(state, i, j=length(state.proposals)) = begin
     state.proposals[i], state.proposals[j] = state.proposals[j], state.proposals[i]
 end
 nuts!!(state) = begin
@@ -146,9 +145,7 @@ nuts!!(state) = begin
     state = merge(state, (;n_leapfrog=0, may_sample=true, may_continue=true,
                           divergent=false, sum_metro_prob=0.))
     state.proposals[end] = copy!!(state.proposals[end], state.current)
-    tree = state.trees[1]
-    state.trees[1] = merge(tree, (;log_weight=merge(tree.log_weight, (;fwd=0.))))
-    state.proposals[1] = copy!!(state.proposals[1], state.current)
+    set_log_weight!(state.trees, 1; fwd=0.)
     for depth in 1:state.max_depth
         state = nuts_finish_tree!!(state, depth, rand(state.rng, Bool))
         state.may_sample || break
@@ -177,20 +174,20 @@ nuts_finish_tree!!(state, depth, turn) = begin
 end
 nuts_finish_tree!!(state, depth) = begin
     tree = state.trees[depth]
-    tree = state.trees[depth] = merge(tree, (;log_weight=merge(tree.log_weight, (;bwd=tree.log_weight.fwd))))
+    set_log_weight!(state.trees, depth; bwd=tree.log_weight.fwd)
     suptree = state.trees[depth+1]
+    # Both endpoints contain only arrays. Copy into the existing buffers.
     if depth == 1
-        suptree = merge(suptree, (;bwd=copy!!(suptree.bwd, state.current)))
+        copy!!(suptree.bwd, state.current)
     else
-        suptree = merge(suptree, (;bwd=copy!!(suptree.bwd, tree.bwd)))
-        tree = merge(tree, (;bwd_fwd=copy!!(tree.bwd_fwd, state.current)))
+        copy!!(suptree.bwd, tree.bwd)
+        copy!!(tree.bwd_fwd, state.current)
         tree.summed_momentum.bwd .= tree.summed_momentum.fwd
     end
     state = nuts_tree!!(state, depth)
     state.may_continue || return merge(state, (;may_sample=false))
-    nexttree = state.trees[depth+1]
-    state.trees[depth+1] = merge(nexttree, (;log_weight=merge(nexttree.log_weight, (;
-        fwd=logaddexp(state.trees[depth].log_weight.fwd, state.trees[depth].log_weight.bwd)))))
+    weights = state.trees[depth].log_weight
+    set_log_weight!(state.trees, depth+1; fwd=logaddexp(weights.fwd, weights.bwd))
     may_continue = if depth == 1
         suptree.summed_momentum.fwd .= suptree.bwd.momentum .+ state.current.momentum
         compute_criterion(suptree.summed_momentum.fwd, suptree.bwd.velocity, state.current.velocity)
@@ -207,16 +204,14 @@ end
 finiteorneginf(x) = isfinite(x) ? x : typeof(x)(-Inf)
 min1exp(x) = x >= 0 ? one(x) : exp(x)
 nuts_tree!!(state, depth) = if depth == 1
-    state = merge(state, (;current=leapfrog!!(state.current, state)))
-    state = merge(state, (;current=hamiltonian!!(state.current)))
+    state = merge(state, (;current=hamiltonian!!(leapfrog!!(state.current, state))))
     dhamiltonian = finiteorneginf(state.init_hamiltonian - state.current.hamiltonian)
     # The zero-weight sentinel -Inf would otherwise pass a cutoff of -Inf.
     may_continue = isfinite(dhamiltonian) && dhamiltonian >= state.min_dhamiltonian
     state = merge(state, (;n_leapfrog=state.n_leapfrog + 1, may_continue,
                           divergent=!may_continue,
                           sum_metro_prob=state.sum_metro_prob + min1exp(dhamiltonian)))
-    tree = state.trees[1]
-    state.trees[1] = merge(tree, (;log_weight=merge(tree.log_weight, (;fwd=dhamiltonian))))
+    set_log_weight!(state.trees, 1; fwd=dhamiltonian)
     state.proposals[1] = copy!!(state.proposals[1], state.current)
     state
 else

@@ -2,11 +2,7 @@ using Test, NUTS, Random, LinearAlgebra, TOML
 
 # A deterministic callback: these tests exercise setup and individual
 # transitions, not distributional convergence or a sampling benchmark.
-struct StandardNormal end
-function NUTS.log_density_gradient!(::StandardNormal, q, gradient)
-    gradient .= -q
-    return -sum(abs2, q) / 2
-end
+include(joinpath(@__DIR__, "..", "docs", "src", "examples", "standard_normal.jl"))
 
 struct QuarticTarget end
 function NUTS.log_density_gradient!(::QuarticTarget, q, gradient)
@@ -18,26 +14,44 @@ initial(; kwargs...) = (; rng=Xoshiro(42), posterior=StandardNormal(),
                         position=[0.25, -0.5], stepsize=0.1, max_depth=2,
                         kwargs...)
 
+function check_transition(actual, expected)
+    @test actual.position == expected.position
+    @test actual.current.log_density == expected.current.log_density
+    @test actual.current.log_density_gradient == expected.current.log_density_gradient
+    @test actual.n_leapfrog == expected.n_leapfrog
+    @test actual.accept_prob == expected.accept_prob
+    @test actual.divergent == expected.divergent
+    @test actual.rng == expected.rng
+end
+
+# Construct the two inputs and run the first transition in the same function.
+function check_metric(input, scale, squared_scale)
+    control = merge(input, (; rng=copy(input.rng), position=copy(input.position),
+                            scale, squared_scale))
+    inferred = nuts!!(input)
+    explicit = nuts!!(control)
+    @test inferred.scale * inferred.scale' ≈ squared_scale
+    @test inferred.squared_scale === squared_scale
+    check_transition(inferred, explicit)
+
+    reused = nuts!!(inferred)
+    @test reused.trees === inferred.trees
+    @test reused.proposals === inferred.proposals
+    check_transition(reused, nuts!!(explicit))
+    return reused
+end
+
 @testset "metric setup" begin
+    @test_logs check_metric(initial(), I, I)
+    @test_logs check_metric(initial(; scale=2I), 2I, 4I)
     for covariance in (Diagonal([0.25, 4.0]), [2.0 0.5; 0.5 1.0])
         saved = copy(covariance)
-        factor = cholesky(covariance).L
-        inferred = @test_logs (:warn, r"implement NUTS.msqrt") nuts!!(
-            initial(; squared_scale=covariance))
-        explicit = nuts!!(initial(; scale=factor, squared_scale=covariance))
+        @test_logs check_metric(initial(; squared_scale=covariance), cholesky(covariance).L, covariance)
         @test covariance == saved
-        @test inferred.squared_scale === covariance
-        @test inferred.scale * inferred.scale' ≈ covariance
-        @test inferred.position == explicit.position
-        @test inferred.current.log_density == explicit.current.log_density
-        @test inferred.current.log_density_gradient == explicit.current.log_density_gradient
-        @test inferred.n_leapfrog == explicit.n_leapfrog
-        @test inferred.accept_prob == explicit.accept_prob
-        @test rand(inferred.rng) == rand(explicit.rng)
     end
     covariance = [1.0 2.0; 2.0 1.0]
     saved = copy(covariance)
-    @test_logs (:warn, r"implement NUTS.msqrt") @test_throws PosDefException NUTS.msqrt(covariance)
+    @test_throws PosDefException nuts!!(initial(; squared_scale=covariance))
     @test covariance == saved
 end
 
@@ -45,35 +59,24 @@ end
     for posterior in (StandardNormal(), QuarticTarget()), dimension in (1, 3, 17),
         covariance in (I, 9I, 0.25I, 2.0I, 2.0f0I)
         position = collect(1:dimension) ./ (4dimension)
-        inferred = @test_logs nuts!!(initial(; posterior, position=copy(position),
-                                             squared_scale=covariance))
-        explicit = nuts!!(initial(; posterior, position=copy(position),
-                                  scale=sqrt(covariance), squared_scale=covariance))
-        @test inferred.scale isa UniformScaling
-        @test inferred.scale * inferred.scale' ≈ covariance
-        @test inferred.squared_scale === covariance
-        @test inferred.position == explicit.position
-        @test inferred.current.log_density == explicit.current.log_density
-        @test inferred.current.log_density_gradient == explicit.current.log_density_gradient
-        @test inferred.n_leapfrog == explicit.n_leapfrog
-        @test inferred.accept_prob == explicit.accept_prob
-        @test inferred.divergent == explicit.divergent
-        @test rand(copy(inferred.rng)) == rand(copy(explicit.rng))
-        trees, proposals = inferred.trees, inferred.proposals
-        inferred, explicit = nuts!!(inferred), nuts!!(explicit)
-        @test inferred.trees === trees
-        @test inferred.proposals === proposals
-        @test inferred.position == explicit.position
-        @test inferred.current.log_density == explicit.current.log_density
-        @test inferred.current.log_density_gradient == explicit.current.log_density_gradient
-        @test inferred.n_leapfrog == explicit.n_leapfrog
-        @test inferred.accept_prob == explicit.accept_prob
-        @test inferred.divergent == explicit.divergent
-        @test rand(copy(inferred.rng)) == rand(copy(explicit.rng))
+        state = initial(; posterior, position, squared_scale=covariance)
+        result = @test_logs check_metric(state, sqrt(covariance), covariance)
+        @test result.scale isa UniformScaling
     end
     for covariance in (0I, -I, -0.5I, NaN * I)
-        @test_throws PosDefException NUTS.msqrt(covariance)
+        @test_throws PosDefException nuts!!(initial(; squared_scale=covariance))
     end
+end
+
+function check_normal_draw(state)
+    @test state.current.log_density == -sum(abs2, state.position) / 2
+    @test state.current.log_density_gradient == -state.position
+end
+
+function reused_allocations(input)
+    state = nuts!!(input)
+    state = nuts!!(state)
+    return @allocated nuts!!(state)
 end
 
 @testset "depth and reusable state" begin
@@ -87,11 +90,11 @@ end
     end
     for depth in (1, 2, 4)
         state = nuts!!(initial(; max_depth=depth, scale=I, squared_scale=I))
+        @test length(state.proposals) == depth + 1
         @test 1 <= state.n_leapfrog <= 2^depth - 1
         @test isfinite(state.accept_prob)
         @test 0 <= state.accept_prob <= 1
-        @test state.current.log_density == -sum(abs2, state.position) / 2
-        @test state.current.log_density_gradient == -state.position
+        check_normal_draw(state)
         position, trees, proposals = state.position, state.trees, state.proposals
         snapshot = copy(position)
         state = nuts!!(state)
@@ -99,9 +102,10 @@ end
         @test state.trees === trees
         @test state.proposals === proposals
         @test state.position !== snapshot
-        @test state.current.log_density == -sum(abs2, state.position) / 2
-        @test state.current.log_density_gradient == -state.position
+        check_normal_draw(state)
     end
+    # A zero step size exercises every tree depth without an early U-turn.
+    @test reused_allocations(initial(; stepsize=0., max_depth=4)) == 0
 end
 
 struct CountedNormal
@@ -111,9 +115,8 @@ struct CountedNormal
 end
 function NUTS.log_density_gradient!(target::CountedNormal, q, gradient)
     target.calls[] += 1
-    gradient .= -q
-    target.calls[] >= target.nonfinite_at && return target.failure
-    return -sum(abs2, q) / 2
+    density = NUTS.log_density_gradient!(StandardNormal(), q, gradient)
+    return target.calls[] >= target.nonfinite_at ? target.failure : density
 end
 
 struct ShiftedNormal
@@ -170,8 +173,7 @@ end
 
     fresh = nuts!!((; config..., rng=copy(state.rng), position=copy(state.position)))
     @test target.calls[] == fresh.n_leapfrog + 1
-    @test fresh.current.log_density_gradient == -fresh.position
-    @test fresh.current.log_density == -sum(abs2, fresh.position) / 2
+    check_normal_draw(fresh)
 
     # Restoring the previous value must leave the original trajectory intact.
     state.position .= control.position
@@ -179,8 +181,7 @@ end
     resumed = nuts!!(state)
     expected = nuts!!(control)
     @test target.calls[] == resumed.n_leapfrog
-    @test resumed.position == expected.position
-    @test resumed.rng == expected.rng
+    check_transition(resumed, expected)
     @test resumed.position != fresh.position
 end
 
@@ -188,8 +189,10 @@ end
     for supplied in (:first, :current, :trees, :proposals, :all)
         target = CountedNormal(Ref(0), typemax(Int), NaN)
         state = initial(; posterior=target, scale=I, squared_scale=I, marker=[17])
-        buffers = (;first=NUTS.phase_point(2), current=NUTS.phase_point(state),
-                   trees=NUTS.trees(2, 2), proposals=NUTS.proposals(2, 2))
+        dimension = length(state.position)
+        buffers = (;first=NUTS.phase_point(dimension), current=NUTS.phase_point(state),
+                   trees=NUTS.trees(dimension, state.max_depth),
+                   proposals=NUTS.proposals(dimension, state.max_depth))
         state = merge(state, supplied == :all ? buffers : NamedTuple{(supplied,)}((buffers[supplied],)))
         target.calls[] = 0
         result = nuts!!(state)
@@ -209,8 +212,7 @@ end
                       state[field].position === result.current.position
             end
         end
-        @test result.current.log_density == -sum(abs2, result.position) / 2
-        @test result.current.log_density_gradient == -result.position
+        check_normal_draw(result)
         target.calls[] = 0
         reused = nuts!!(result)
         @test target.calls[] == reused.n_leapfrog
@@ -238,8 +240,7 @@ end
         @test result.accept_prob == (nonfinite_at - 2) / (nonfinite_at - 1)
         @test result.position == position
         @test result.marker === state.marker
-        @test result.current.log_density == -sum(abs2, position) / 2
-        @test result.current.log_density_gradient == -position
+        check_normal_draw(result)
     end
 end
 
