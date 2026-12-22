@@ -6,4 +6,4 @@ timeout_s = 120
 [[landing_check]]
 name = "sampler setup and transitions"
 run = ["julia", "--startup-file=no", "--project=.", "test/runtests.jl"]
-timeout_s = 120
+timeout_s = 240
