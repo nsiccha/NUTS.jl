@@ -3,6 +3,7 @@ using Test, NUTS, Random, LinearAlgebra, TOML
 # A deterministic callback: these tests exercise setup and individual
 # transitions, not distributional convergence or a sampling benchmark.
 include(joinpath(@__DIR__, "..", "docs", "src", "examples", "standard_normal.jl"))
+include("reference.jl")
 
 struct QuarticTarget end
 function NUTS.log_density_gradient!(::QuarticTarget, q, gradient)
@@ -66,6 +67,42 @@ end
     for covariance in (0I, -I, -0.5I, NaN * I)
         @test_throws PosDefException nuts!!(initial(; squared_scale=covariance))
     end
+end
+
+struct CorrelatedNormal
+    precision::Matrix{Float64}
+end
+function NUTS.log_density_gradient!(target::CorrelatedNormal, q, gradient)
+    mul!(gradient, target.precision, q, -1, 0)
+    return dot(q, gradient) / 2
+end
+
+function check_reference(posterior, covariance, stepsize, seed; max_depth=6, transitions=4)
+    rng = Xoshiro(seed)
+    position = randn(Xoshiro(seed + 1), size(covariance, 1)) ./ 2
+    state = (; rng=copy(rng), posterior, position, stepsize, max_depth, squared_scale=covariance)
+    return map(1:transitions) do _
+        expected = Reference.transition(rng, posterior, copy(state.position), stepsize, covariance, max_depth)
+        state = nuts!!(state)
+        agrees = state.position ≈ expected.position && state.n_leapfrog == expected.n &&
+                 state.accept_prob ≈ expected.accept_prob && state.rng == rng &&
+                 state.divergent == (expected.ending == :divergent)
+        (; agrees, expected.ending)
+    end
+end
+
+@testset "agreement with a stored-trajectory reference" begin
+    results = mapreduce(vcat, Iterators.product((1, 2, 5), (0.03, 0.2, 0.7, 1.9, 6.0), 1:12)) do (dimension, stepsize, seed)
+        factor = randn(Xoshiro(seed), dimension, dimension)
+        covariance = factor * factor' / dimension + I
+        mapreduce(vcat, (QuarticTarget(), CorrelatedNormal(inv(cholesky(covariance))),
+                         CorrelatedNormal(covariance))) do posterior
+            check_reference(posterior, covariance, stepsize, seed)
+        end
+    end
+    @test all(result.agrees for result in results)
+    # Every way of ending a trajectory must occur, or the comparison says little.
+    @test Set(result.ending for result in results) == Set((:turn, :subtree_turn, :divergent, :max_depth))
 end
 
 function check_normal_draw(state)
