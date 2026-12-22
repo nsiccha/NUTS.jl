@@ -2,7 +2,7 @@
 
 julia_version = "1.10.12"
 manifest_format = "2.0"
-project_hash = "c6c74112ad0dbfe9a11ff1ab39391dd0cae87ded"
+project_hash = "4018f3323c5a3db45a5c1f09d86c6ab7646c5a55"
 
 [[deps.ANSIColoredPrinters]]
 git-tree-sha1 = "574baf8110975760d391c710b6341da1afa48d8c"
@@ -534,7 +534,7 @@ version = "2025.12.2"
 deps = ["LinearAlgebra", "LogExpFunctions", "Random"]
 path = ".."
 uuid = "315f5978-0946-4a2e-a587-8b3b49091a4d"
-version = "0.1.3"
+version = "0.1.4"
 
 [[deps.NetworkOptions]]
 uuid = "ca575930-c2e3-43a9-ace4-1e988b2c1908"

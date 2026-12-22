@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4
+
+- Support replacing the metric or target on a returned state. Replacing only
+  `scale` or only `squared_scale` now derives the other one again. Before, the
+  sampler kept the old counterpart and drew from the wrong distribution without
+  a warning. Replacing `posterior` recomputes the log density and gradient
+  cached at the current draw. Overwriting an array in place still goes unnoticed.
+
 ## 0.1.3
 
 - Require a writable strided `Float64` position vector so the saved draw
