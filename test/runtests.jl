@@ -142,7 +142,11 @@ end
         check_normal_draw(state)
     end
     # A zero step size exercises every tree depth without an early U-turn.
-    @test reused_allocations(initial(; stepsize=0., max_depth=4)) == 0
+    for metric in ((;), (; squared_scale=I), (; scale=I, squared_scale=I),
+                   (; scale=Diagonal([0.5, 2.0]), squared_scale=Diagonal([0.25, 4.0])),
+                   (; scale=LowerTriangular([1.0 0.0; 0.5 1.0]), squared_scale=[1.0 0.5; 0.5 1.25]))
+        @test reused_allocations(initial(; stepsize=0., max_depth=4, metric...)) == 0
+    end
 end
 
 struct CountedNormal
@@ -155,6 +159,15 @@ function NUTS.log_density_gradient!(target::CountedNormal, q, gradient)
     density = NUTS.log_density_gradient!(StandardNormal(), q, gradient)
     return target.calls[] >= target.nonfinite_at ? target.failure : density
 end
+
+struct FailingTarget end
+function NUTS.log_density_gradient!(::FailingTarget, q, gradient)
+    gradient .= NaN
+    error("target failure")
+end
+
+factor(covariance) = cholesky(covariance).L
+factor(covariance::UniformScaling) = sqrt(covariance)
 
 struct ShiftedNormal
     center::Float64
@@ -220,6 +233,73 @@ end
     @test target.calls[] == resumed.n_leapfrog
     check_transition(resumed, expected)
     @test resumed.position != fresh.position
+end
+
+# A reused state with replaced inputs must continue like a fresh state that
+# starts from the same draw and generator with the complete configuration.
+function check_replacement(state, replacement, scale, squared_scale)
+    replaced = merge(state, replacement)
+    fresh = nuts!!((; rng=copy(state.rng), replaced.posterior, position=copy(state.position),
+                    state.stepsize, state.max_depth, scale, squared_scale))
+    result = nuts!!(replaced)
+    check_transition(result, fresh)
+    @test result.scale == scale
+    @test result.squared_scale == squared_scale
+    # The replacement also holds for later transitions.
+    next = nuts!!(result)
+    @test next.scale === result.scale
+    @test next.squared_scale === result.squared_scale
+    check_transition(next, nuts!!(fresh))
+    return next
+end
+
+@testset "replacing the metric or target of a reused state" begin
+    reused(; kwargs...) = nuts!!(initial(; stepsize=0.4, max_depth=5, kwargs...))
+    lower = LowerTriangular([1.5 0.0; -0.4 0.7])
+    dense = lower * lower'
+    # Neighbours cover a new value of the same type and a change of type.
+    metrics = (4.0I, 9.0I, Diagonal([0.25, 4.0]), Diagonal([1.0, 0.09]), [2.0 0.5; 0.5 1.0], dense)
+    for (old, new) in zip(metrics, (metrics[2:end]..., metrics[1]))
+        old_scale, scale = factor.((old, new))
+        check_replacement(reused(; squared_scale=old), (; squared_scale=new), scale, new)
+        check_replacement(reused(; scale=old_scale), (; scale), scale, scale * scale')
+    end
+
+    # A covariance has many factors, so a supplied pair stays as it is.
+    upper = UpperTriangular([0.7 -0.4; 0.0 1.5])
+    result = check_replacement(reused(), (; scale=upper, squared_scale=upper * upper'), upper, upper * upper')
+    @test result.scale === upper
+    # The factor derived from a new covariance has another type than this one.
+    check_replacement(result, (; squared_scale=dense), factor(dense), dense)
+    # A new wrapper around the same array is not a replacement.
+    entries = [0.25, 4.0]
+    state = reused(; squared_scale=Diagonal(entries))
+    @test nuts!!(merge(state, (; squared_scale=Diagonal(entries)))).scale === state.scale
+
+    # A new target costs one evaluation at the current draw, and only once.
+    posterior = ShiftedNormal(3.0)
+    check_replacement(reused(; posterior=ShiftedNormal(0.0)), (; posterior), I, I)
+    check_replacement(reused(), (; posterior, squared_scale=dense), factor(dense), dense)
+    target = CountedNormal(Ref(0), typemax(Int), NaN)
+    state = merge(reused(), (; posterior=target))
+    state = nuts!!(state)
+    @test target.calls[] == state.n_leapfrog + 1
+    target.calls[] = 0
+    state = nuts!!(state)
+    @test target.calls[] == state.n_leapfrog
+end
+
+@testset "a failed replacement leaves the previous state usable" begin
+    state = nuts!!(initial())
+    control = deepcopy(state)
+    for (replacement, failure) in ((; squared_scale=[1.0 2.0; 2.0 1.0]) => PosDefException,
+                                   (; squared_scale=-I) => PosDefException,
+                                   (; posterior=FailingTarget()) => ErrorException)
+        @test_throws failure nuts!!(merge(state, replacement))
+        @test state.rng == control.rng
+        @test state.current == control.current
+    end
+    check_transition(nuts!!(state), nuts!!(control))
 end
 
 @testset "supplied state and lazy initialization" begin

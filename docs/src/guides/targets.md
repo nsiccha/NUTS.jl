@@ -68,8 +68,8 @@ another package, provided it fills the supplied buffer and returns the scalar
 log density. The sampler uses `Float64` for both its internal phase-space
 buffers and the [position supplied by the caller](state.md).
 
-Keep the target fixed while reusing a sampler state. It contains a cached log
-density and gradient. A changed target needs a new initial state so that those
-values are recomputed.
+A sampler state contains a cached log density and gradient. To change the
+target, [replace `posterior` with a new object](@ref "Replacing the metric or target")
+so that both are recomputed. Changes inside the same target object go unnoticed.
 
 Use this callback in the [Gaussian example](../examples/gaussian.md).

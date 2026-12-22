@@ -27,8 +27,14 @@ Optional controls are the positive integer `max_depth=10` and
 `min_dhamiltonian=-1000.0`. A change in negative Hamiltonian below this
 threshold or a nonfinite change stops the trajectory as divergent.
 Set `min_dhamiltonian=-Inf` to disable the cutoff for finite changes.
-The returned state initializes and reuses internal work arrays. Keep the target,
+The returned state initializes and reuses internal work arrays. Keep the
 position dimension and storage depth fixed while reusing that state.
+
+The target and metric may be replaced on a returned state. Replacing only
+`scale` or only `squared_scale` derives the other one again, and replacing both
+uses the supplied pair. Replacing the target evaluates its log density once at
+the current draw. Replacements are recognized by object identity, so
+overwriting the entries of an array in the state goes unnoticed.
 
 Copy `state.position` to retain the draw. The returned `current` phase point
 caches its `log_density` and `log_density_gradient`. Editing the position before
@@ -57,7 +63,8 @@ function log_density_gradient! end
 msqrt(x) = cholesky(x).L
 msqrt(x::UniformScaling) = begin
     isposdef(x) || throw(PosDefException(1))
-    sqrt(x)
+    # `sqrt(I)` has another type than `I`, so a reused state would change type.
+    x isa UniformScaling{Bool} ? x : sqrt(x)
 end
 "The square of x, i.e. `x * x'`."
 square(x) = x * x'
@@ -135,6 +142,27 @@ nuts!!(state) = begin
         state = merge(state, (;scale=hasproperty(state, :squared_scale) ? msqrt(state.squared_scale) : I))
     end
     hasproperty(state, :squared_scale) || (state = merge(state, (;squared_scale=square(state.scale))))
+    # Replacing one half of the metric makes the other one stale. Each branch calls
+    # `transition!!` itself, because a derived half can change the type of the state.
+    if hasproperty(state, :cached_inputs)
+        new_scale = state.scale !== state.cached_inputs.scale
+        new_squared_scale = state.squared_scale !== state.cached_inputs.squared_scale
+        new_scale && !new_squared_scale &&
+            return transition!!(merge(state, (;squared_scale=square(state.scale))))
+        new_squared_scale && !new_scale &&
+            return transition!!(merge(state, (;scale=msqrt(state.squared_scale))))
+    end
+    transition!!(state)
+end
+transition!!(state) = begin
+    if hasproperty(state, :cached_inputs) && state.posterior !== state.cached_inputs.posterior
+        # `first` is free between transitions. Evaluating there keeps the cached
+        # draw intact if the new target throws.
+        point = log_density_gradient!!(copy!!(state.first, (;state.position)), state.posterior)
+        state = merge(state, (;current=point, first=state.current))
+    end
+    # The objects that the cached density and the metric pair belong to.
+    state = merge(state, (;cached_inputs=(;state.posterior, state.scale, state.squared_scale)))
     randn!(state.rng, state.current.momentum)
     ldiv!(state.scale', state.current.momentum)
     state = merge(state, (;current=hamiltonian!!(state.current, state.squared_scale)))

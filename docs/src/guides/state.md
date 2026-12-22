@@ -87,9 +87,30 @@ scaled_state = nuts!!(scaled_state)
 
 Supply the pair explicitly for a user-provided metric. The factor must support
 an in-place solve with its adjoint; the covariance must support matrix-vector
-multiplication into a destination. Keep both objects fixed while reusing the
-state. Use a fresh initial state when changing the metric, dimension, target
-or tree-storage configuration.
+multiplication into a destination.
+
+## Replacing the metric or target
+
+To continue a chain with another metric, for example between two warmup windows,
+replace it on the returned state. If you replace only `squared_scale`, the next
+call derives its Cholesky factor. If you replace only `scale`, the next call
+computes the product. If you replace both, the sampler uses the pair you supply.
+
+```@example state
+state = nuts!!(merge(state, (; squared_scale=Diagonal([0.25, 4.0]))))
+@assert state.scale == Diagonal([0.5, 2.0])
+(; factor=diag(state.scale), covariance=diag(state.squared_scale))
+```
+
+You can replace `posterior` in the same way. The next call evaluates the new log
+density and gradient once at the current draw. A new target must keep the same
+dimension.
+
+The sampler compares the supplied objects by identity. It cannot notice new
+entries written into an array that the state already holds, or new data inside
+the same target object. Supply a new object instead, such as `copy(C)`.
+
+Use a fresh initial state to change the dimension or `max_depth`.
 
 ## Diagnostics
 
