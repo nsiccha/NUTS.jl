@@ -62,21 +62,28 @@ end
 "The square of x, i.e. `x * x'`."
 square(x) = x * x'
 
-leapfrog!!(state, cfg) = begin
-    @. state.momentum += .5 * cfg.stepsize * state.log_density_gradient
-    state.position .+= cfg.stepsize .* mul!(state.velocity, cfg.squared_scale, state.momentum)
-    state = log_density_gradient!!(state, cfg.posterior)
-    @. state.momentum += .5 * cfg.stepsize * state.log_density_gradient
-    mul!(state.velocity, cfg.squared_scale, state.momentum)
-    state
+@inline half_kick!(point, stepsize) = @. point.momentum += .5 * stepsize * point.log_density_gradient
+leapfrog!!(point, cfg) = begin
+    half_kick!(point, cfg.stepsize)
+    point.position .+= cfg.stepsize .* mul!(point.velocity, cfg.squared_scale, point.momentum)
+    point = log_density_gradient!!(point, cfg.posterior)
+    half_kick!(point, cfg.stepsize)
+    hamiltonian!!(point, cfg.squared_scale)
 end
-log_density_gradient!!(state, posterior) = merge(state, (;
-    log_density=log_density_gradient!(posterior, state.position, state.log_density_gradient)))
-hamiltonian!!(state) = merge(state, (;
-    hamiltonian=-state.log_density + .5 * dot(state.velocity, state.momentum)))
+log_density_gradient!!(point, posterior) = merge(point, (;
+    log_density=log_density_gradient!(posterior, point.position, point.log_density_gradient)))
+"Update the velocity and total energy after a change in momentum or density."
+hamiltonian!!(point, squared_scale) = begin
+    mul!(point.velocity, squared_scale, point.momentum)
+    merge(point, (;hamiltonian=-point.log_density + .5 * dot(point.velocity, point.momentum)))
+end
 
-phase_point(position, log_density, log_density_gradient, momentum, velocity, hamiltonian) = (;position, log_density, log_density_gradient, momentum, velocity, hamiltonian)
-phase_point(d::Integer) = phase_point(zeros(d), 0., zeros(d), zeros(d), zeros(d), 0.)
+proposal(dimension) = (;
+    position=zeros(dimension),
+    log_density=0.,
+    log_density_gradient=zeros(dimension)
+)
+phase_point(d::Integer) = merge(proposal(d), mv(d), (;hamiltonian=0.))
 phase_point(state::NamedTuple) = begin
     rv = phase_point(length(state.position))
     rv.position .= state.position
@@ -86,7 +93,6 @@ trajectory(d::Int) = trajectory(zeros(d), zeros(d))
 trajectory(bwd, fwd) = (;bwd, fwd)
 mv(momentum, velocity) = (;momentum, velocity)
 mv(d::Int) = mv(zeros(d), zeros(d))
-@inline copy!!(x, y) = error()
 @inline copy!!(x, y::Real) = y
 @inline copy!!(x::AbstractArray, y::AbstractArray) = copy!(x, y)
 @inline @generated copy!!(x::T1, y::T2) where {T1,T2<:NamedTuple} = :(
@@ -103,11 +109,6 @@ function set_log_weight!(trees, depth; bwd=trees[depth].log_weight.bwd,
                          fwd=trees[depth].log_weight.fwd)
     trees[depth] = merge(trees[depth], (;log_weight=trajectory(bwd, fwd)))
 end
-proposal(dimension) = (;
-    position=zeros(dimension),
-    log_density=0.,
-    log_density_gradient=zeros(dimension)
-)
 # One scratch proposal per depth, followed by the selected draw.
 proposals(dimension, max_depth) = [proposal(dimension) for _ in 1:(max_depth + 1)]
 swapproposal!(state, i, j=length(state.proposals)) = begin
@@ -136,8 +137,7 @@ nuts!!(state) = begin
     hasproperty(state, :squared_scale) || (state = merge(state, (;squared_scale=square(state.scale))))
     randn!(state.rng, state.current.momentum)
     ldiv!(state.scale', state.current.momentum)
-    mul!(state.current.velocity, state.squared_scale, state.current.momentum)
-    state = merge(state, (;current=hamiltonian!!(state.current)))
+    state = merge(state, (;current=hamiltonian!!(state.current, state.squared_scale)))
     state = merge(state, (;init_hamiltonian=state.current.hamiltonian))
     state = merge(state, (;first=copy!!(state.first, state.current)))
     state.first.momentum .*= -1
@@ -157,9 +157,17 @@ nuts!!(state) = begin
     state.position .= state.current.position
     merge(state, (;accept_prob=state.sum_metro_prob / state.n_leapfrog))
 end
-randbernoullilog(rng, logprob) = logprob > 0 ? true : -randexp(rng) < logprob 
-badd(args...) = Base.broadcasted(+, args...)
-compute_criterion(momentum, bwd, fwd) = (dot(momentum, bwd) > 0 && dot(momentum, fwd) > 0)
+randbernoullilog(rng, logprob) = logprob > 0 ? true : -randexp(rng) < logprob
+projection(momentum, velocity) = dot(momentum, velocity)
+# `dot` over a lazy sum would iterate without SIMD.
+@inline projection((a, b)::NTuple{2,AbstractVector}, velocity) = begin
+    rv = 0.
+    @inbounds @simd for i in eachindex(a, b, velocity)
+        rv += (a[i] + b[i]) * velocity[i]
+    end
+    rv
+end
+compute_criterion(momentum, bwd, fwd) = projection(momentum, bwd) > 0 && projection(momentum, fwd) > 0
 nuts_finish_tree!!(state, depth, turn) = begin
     if turn
         state = merge(state, (;current=state.first, first=state.current))
@@ -169,7 +177,7 @@ nuts_finish_tree!!(state, depth, turn) = begin
             tree.bwd.velocity .= .-state.first.velocity
             tree.summed_momentum.fwd .*= -1
         end
-    end 
+    end
     nuts_finish_tree!!(state, depth)
 end
 nuts_finish_tree!!(state, depth) = begin
@@ -194,9 +202,9 @@ nuts_finish_tree!!(state, depth) = begin
     else
         suptree.summed_momentum.fwd .= tree.summed_momentum.bwd .+ tree.summed_momentum.fwd
         (
-            compute_criterion(suptree.summed_momentum.fwd, suptree.bwd.velocity, state.current.velocity) && 
-            compute_criterion(badd(tree.summed_momentum.bwd, tree.bwd.momentum), suptree.bwd.velocity, tree.bwd.velocity) &&
-            compute_criterion(badd(tree.bwd_fwd.momentum, tree.summed_momentum.fwd), tree.bwd_fwd.velocity, state.current.velocity)
+            compute_criterion(suptree.summed_momentum.fwd, suptree.bwd.velocity, state.current.velocity) &&
+            compute_criterion((tree.summed_momentum.bwd, tree.bwd.momentum), suptree.bwd.velocity, tree.bwd.velocity) &&
+            compute_criterion((tree.bwd_fwd.momentum, tree.summed_momentum.fwd), tree.bwd_fwd.velocity, state.current.velocity)
         )
     end
     merge(state, (;may_continue))
@@ -204,7 +212,7 @@ end
 finiteorneginf(x) = isfinite(x) ? x : typeof(x)(-Inf)
 min1exp(x) = x >= 0 ? one(x) : exp(x)
 nuts_tree!!(state, depth) = if depth == 1
-    state = merge(state, (;current=hamiltonian!!(leapfrog!!(state.current, state))))
+    state = merge(state, (;current=leapfrog!!(state.current, state)))
     dhamiltonian = finiteorneginf(state.init_hamiltonian - state.current.hamiltonian)
     # The zero-weight sentinel -Inf would otherwise pass a cutoff of -Inf.
     may_continue = isfinite(dhamiltonian) && dhamiltonian >= state.min_dhamiltonian
@@ -223,6 +231,5 @@ else
     (randbernoullilog(state.rng, state.trees[depth-1].log_weight.fwd - state.trees[depth].log_weight.fwd)) && swapproposal!(state, depth-1, depth)
     state
 end
-
 
 end # module NUTS
