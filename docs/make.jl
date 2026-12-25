@@ -1,15 +1,10 @@
 using Documenter, DocumenterVitepress, NUTS
-using AlgebraOfVega
+using AlgebraOfVega, DocsFits
 
-# Copy generated assets before the renderer builds each VitePress version base.
-abstract type CopyVegaAssets <: Documenter.Builder.DocumentPipeline end
-Documenter.Selectors.order(::Type{CopyVegaAssets}) = 5.5
-function Documenter.Selectors.runner(::Type{CopyVegaAssets}, doc::Documenter.Document)
-    build = isabspath(doc.user.build) ? doc.user.build : joinpath(doc.user.root, doc.user.build)
-    destination = joinpath(build, "public", "assets", "vega")
-    mkpath(dirname(destination))
-    cp(vega_vendor_dir(), destination; force=true)
-end
+# DocumenterVitepress prefers Markdown over plain text. Loading the figure
+# packages used to turn the two coordinates below into "1.252.5" on a page.
+showable(MIME"text/markdown"(), [1.25, 2.5]) &&
+    error("Loading the figure packages enabled Markdown display for numeric vectors")
 
 include("lint.jl")  # also defines `DOCS_PAGES`
 
@@ -21,6 +16,8 @@ makedocs(;
         devbranch="main", devurl="dev",
     ),
     pages=DOCS_PAGES,
+    # Draws the figures. The site serves the Vega scripts itself.
+    plugins=[DocsFits.figures_plugin(; source=:vendor)],
     checkdocs=:exports,
     warnonly=false,
     doctest=true,
