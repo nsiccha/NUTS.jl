@@ -11,9 +11,7 @@ function Documenter.Selectors.runner(::Type{CopyVegaAssets}, doc::Documenter.Doc
     cp(vega_vendor_dir(), destination; force=true)
 end
 
-include("pages.jl")
-include("lint.jl")
-lint_docs(joinpath(@__DIR__, "src"), DOCS_PAGES)
+include("lint.jl")  # also defines `DOCS_PAGES`
 
 makedocs(;
     modules=[NUTS],

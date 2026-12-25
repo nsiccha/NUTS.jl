@@ -19,9 +19,11 @@ julia --project=docs docs/make.jl
 The committed manifest pins the documentation dependencies and already points
 NUTS at the repository root. Instantiate it without re-resolving those pins.
 The build executes the teaching examples and generates their figures under
-`docs/build/`. It runs no benchmark or fitted-data model. It checks runnable
-fences, prohibited prose, page lengths, example figures and the navigation
-before Documenter runs with `warnonly=false` and `checkdocs=:exports`.
+`docs/build/`. It runs no benchmark or fitted-data model. Before Documenter
+runs with `warnonly=false` and `checkdocs=:exports`, `lint.jl` checks the pages
+with the lint that our documentation sites share. It fetches that file with
+`git` from a fixed commit of DocsFits, so it needs the network. Run it alone
+with `julia docs/lint.jl`.
 
 DocumenterVitepress supplies the theme and base styles. Keep site-specific
 colors and output wrapping in `src/.vitepress/theme/overrides.css`.
