@@ -19,14 +19,17 @@ julia --project=docs docs/make.jl
 The committed manifest pins the documentation dependencies and already points
 NUTS at the repository root. Instantiate it without re-resolving those pins.
 The build executes the teaching examples and generates their figures under
-`docs/build/`. It runs no benchmark or fitted-data model. It checks runnable
-fences, prohibited prose, page lengths, example figures and the navigation
-before Documenter runs with `warnonly=false` and `checkdocs=:exports`.
+`docs/build/`. It runs no benchmark or fitted-data model. Before Documenter
+runs with `warnonly=false` and `checkdocs=:exports`, `lint.jl` checks the pages
+with the lint that our documentation sites share. It fetches that file with
+`git` from the DocsFits commit that `Project.toml` pins, so it needs the
+network. Run it alone with `julia docs/lint.jl`.
 
 DocumenterVitepress supplies the theme and base styles. Keep site-specific
 colors and output wrapping in `src/.vitepress/theme/overrides.css`.
-AlgebraOfVega generates Vega-Lite figures from the executed examples.
-Its runtime follows the page's light and dark themes.
+AlgebraOfVega generates Vega-Lite figures from the executed examples, and
+DocsFits' `figures_plugin` in `make.jl` draws them in the browser. They follow
+the page's light and dark themes. The site serves the Vega scripts itself.
 The environment uses the maintained DocumenterVitepress and NodeJS releases
 with Node 26 and npm 12. DocumenterVitepress now preserves backslashes in
 executed HTML, so the former local escaping wrapper has been removed. The

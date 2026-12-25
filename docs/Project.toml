@@ -1,9 +1,9 @@
 [deps]
 AlgebraOfVega = "a2420894-485a-4f42-a4fc-c4323ec6fb2b"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
+DocsFits = "66c51dce-5c3a-463d-ac68-e5e6d4c53273"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 DocumenterVitepress = "4710194d-e776-4893-9690-8d956a29c365"
-HTMXObjects = "b12ef442-5798-4353-80f3-9562b03a0cb6"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NUTS = "315f5978-0946-4a2e-a587-8b3b49091a4d"
 NodeJS = "2bd173c7-0d6d-553b-b6af-13a54713934c"
@@ -13,11 +13,11 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 
 [compat]
-AlgebraOfVega = "0.2.98"
+AlgebraOfVega = "0.2.192"
 Distributions = "0.25.136"
+DocsFits = "0.1.13"
 Documenter = "1.20"
-DocumenterVitepress = "0.3.14"
-HTMXObjects = "0.1.272"
+DocumenterVitepress = "0.3.15"
 NUTS = "0.1.4"
 NodeJS = "2.0.2"
 julia = "1.10"
@@ -25,9 +25,13 @@ julia = "1.10"
 [sources.NUTS]
 path = ".."
 
+[sources.DocsFits]
+url = "https://github.com/nsiccha/DocsFits.jl"
+rev = "4d4c111d23c10262d6ae2de9c80442af514c1f1b"
+
 [sources.DocumenterVitepress]
 url = "https://github.com/nsiccha/DocumenterVitepress.jl.git"
-rev = "35f9df9da53662dfc20d7ee2f7dcc0d243e60073"
+rev = "2cdd423061c62a421e9d471756c90d40f921075f"
 
 [sources.NodeJS]
 url = "https://github.com/nsiccha/NodeJS.jl.git"
